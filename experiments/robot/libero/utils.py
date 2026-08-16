@@ -6,6 +6,9 @@ import time
 from functools import partial
 from pathlib import Path
 
+REPO_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, os.fspath(REPO_ROOT))
+
 import cv2
 import imageio
 import numpy as np
@@ -18,7 +21,6 @@ from prismatic.models import load_vla
 from prismatic.models.materialize import VISION_BACKBONES
 from prismatic.util.cot_utils import CotTag, get_cot_tags_list
 
-sys.path.append("../..")  # hack so that the interpreter can find experiments.robot
 #from experiments.bridge.widowx_env import WidowXGym
 
 # Initialize important constants and pretty-printing mode in NumPy.

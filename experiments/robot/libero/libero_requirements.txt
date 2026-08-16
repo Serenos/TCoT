@@ -1,6 +1,9 @@
-imageio[ffmpeg]
-robosuite
-bddl
-easydict
-cloudpickle
-gym
+imageio[ffmpeg]==2.35.1
+imageio-ffmpeg==0.5.1
+robosuite==1.4.1
+bddl==1.0.1
+easydict==1.9
+cloudpickle==2.1.0
+gym==0.25.2
+mujoco==2.3.7
+numba==0.60.0

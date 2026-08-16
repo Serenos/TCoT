@@ -3,6 +3,8 @@ import matplotlib
 import mediapy
 import numpy as np
 import torch
+import os
+from pathlib import Path
 from matplotlib import pyplot as plt
 from PIL import Image
 from transformers import SamModel, SamProcessor, pipeline
@@ -180,9 +182,12 @@ def process_trajectory(episode):
 
 def as_gif(images, episode_id):
     # Render the images as the gif:
-    path = f'/home/lixiang/codebase/embodied-CoT/scripts/generate_trajectory/trajectory_vis/{episode_id}.gif'
+    project_root = Path(__file__).resolve().parents[2]
+    output_dir = Path(os.environ.get("TCOT_TRAJECTORY_VIS_DIR", project_root / "scripts/generate_trajectory/trajectory_vis"))
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / f"{episode_id}.gif"
     images[0].save(path, save_all=True, append_images=images[1:], duration=200, loop=0)
-    gif_bytes = open(path,'rb').read()
+    gif_bytes = path.read_bytes()
     return gif_bytes
 
 def get_corrected_positions(episode, episode_id, plot=False):
@@ -216,12 +221,12 @@ def get_corrected_positions(episode, episode_id, plot=False):
 
 # # Example of usage:
 # # Load the data from the input file
-# input_file_path = '/home/lixiang/codebase/embodied-CoT/scripts/generate_embodied_data/prompt_answer.txt'  # replace with your file path
+# input_file_path = "path/to/prompt_answer.txt"
 # trajectory_data = parse_trajectory_file(input_file_path)
 
 # # Replace "same" entries
 # updated_trajectory_data = replace_same_content(trajectory_data)
 
 # # Save the updated data to a new file
-# output_file_path = '/home/lixiang/codebase/embodied-CoT/scripts/generate_embodied_data/updated_trajectory_reasoning.txt'  # replace with your desired output file path
+# output_file_path = "path/to/updated_trajectory_reasoning.txt"
 # save_trajectory_file(updated_trajectory_data, output_file_path)

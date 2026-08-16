@@ -1,8 +1,9 @@
-"""Utils for evaluating the OpenVLA policy."""
+"""Shared OpenVLA/TCoT inference helpers for robot evaluations."""
 
 import json
-import os
 import time
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import tensorflow as tf
@@ -14,27 +15,48 @@ from prismatic.extern.hf.configuration_prismatic import OpenVLAConfig
 from prismatic.extern.hf.modeling_prismatic import OpenVLAForActionPrediction
 from prismatic.extern.hf.processing_prismatic import PrismaticImageProcessor, PrismaticProcessor
 
-# Initialize important constants and pretty-printing mode in NumPy.
 ACTION_DIM = 7
 DATE = time.strftime("%Y_%m_%d")
 DATE_TIME = time.strftime("%Y_%m_%d-%H_%M_%S")
 DEVICE = torch.device("cuda:0") if torch.cuda.is_available() else torch.device("cpu")
-np.set_printoptions(formatter={"float": lambda x: "{0:0.3f}".format(x)})
+np.set_printoptions(formatter={"float": lambda x: f"{x:0.3f}"})
 
-# Initialize system prompt for OpenVLA v0.1.
 OPENVLA_V01_SYSTEM_PROMPT = (
     "A chat between a curious user and an artificial intelligence assistant. "
     "The assistant gives helpful, detailed, and polite answers to the user's questions."
 )
 
 
-def get_vla(cfg):
-    """Loads and returns a VLA model from checkpoint."""
-    # Load VLA checkpoint.
-    print("[*] Instantiating Pretrained VLA model")
-    print("[*] Loading in BF16 with Flash-Attention Enabled")
+def _generated_sequences(output: Any) -> torch.Tensor:
+    """Return sequences from either a Tensor or a transformers GenerateOutput."""
+    return output.sequences if hasattr(output, "sequences") else output
 
-    # Register OpenVLA model to HF Auto Classes (not needed if the model is on HF Hub)
+
+def _prepare_image(obs: dict, center_crop: bool) -> Image.Image:
+    image = Image.fromarray(obs["full_image"]).convert("RGB")
+    if not center_crop:
+        return image
+
+    image_tensor = tf.convert_to_tensor(np.asarray(image))
+    original_dtype = image_tensor.dtype
+    image_tensor = tf.image.convert_image_dtype(image_tensor, tf.float32)
+    image_tensor = crop_and_resize(image_tensor, crop_scale=0.9, batch_size=1)
+    image_tensor = tf.clip_by_value(image_tensor, 0, 1)
+    image_tensor = tf.image.convert_image_dtype(image_tensor, original_dtype, saturate=True)
+    return Image.fromarray(image_tensor.numpy()).convert("RGB")
+
+
+def get_scores_results(generate_output: Any) -> torch.Tensor:
+    """Return the maximum token probability for each generated step except EOS."""
+    scores = generate_output.scores if hasattr(generate_output, "scores") else generate_output["scores"]
+    if not scores:
+        return torch.empty(0)
+    probabilities = torch.stack([torch.softmax(step_logits, dim=-1)[0] for step_logits in scores])
+    return torch.max(probabilities[:-1], dim=-1).values
+
+
+def get_vla(cfg):
+    """Load a base OpenVLA model from ``cfg.pretrained_checkpoint``."""
     AutoConfig.register("openvla", OpenVLAConfig)
     AutoImageProcessor.register(OpenVLAConfig, PrismaticImageProcessor)
     AutoProcessor.register(OpenVLAConfig, PrismaticProcessor)
@@ -42,150 +64,169 @@ def get_vla(cfg):
 
     vla = AutoModelForVision2Seq.from_pretrained(
         cfg.pretrained_checkpoint,
-        attn_implementation="flash_attention_2",
+        attn_implementation=getattr(cfg, "attn_implementation", "flash_attention_2"),
         torch_dtype=torch.bfloat16,
         load_in_8bit=cfg.load_in_8bit,
         load_in_4bit=cfg.load_in_4bit,
         low_cpu_mem_usage=True,
         trust_remote_code=True,
     )
-
-    # Move model to device.
-    # Note: `.to()` is not supported for 8-bit or 4-bit bitsandbytes models, but the model will
-    #       already be set to the right devices and casted to the correct dtype upon loading.
     if not cfg.load_in_8bit and not cfg.load_in_4bit:
         vla = vla.to(DEVICE)
 
-    # Load dataset stats used during finetuning (for action un-normalization).
-    dataset_statistics_path = os.path.join(cfg.pretrained_checkpoint, "dataset_statistics.json")
-    if os.path.isfile(dataset_statistics_path):
-        with open(dataset_statistics_path, "r") as f:
-            norm_stats = json.load(f)
-        vla.norm_stats = norm_stats
-    else:
-        print(
-            "WARNING: No local dataset_statistics.json file found for current checkpoint.\n"
-            "You can ignore this if you are loading the base VLA (i.e. not fine-tuned) checkpoint."
-            "Otherwise, you may run into errors when trying to call `predict_action()` due to an absent `unnorm_key`."
-        )
-
+    statistics_path = Path(cfg.pretrained_checkpoint) / "dataset_statistics.json"
+    if statistics_path.is_file():
+        vla.norm_stats = json.loads(statistics_path.read_text())
     return vla
 
 
 def get_processor(cfg):
-    """Get VLA model's Hugging Face processor."""
-    processor = AutoProcessor.from_pretrained(cfg.pretrained_checkpoint, trust_remote_code=True)
-    return processor
+    """Load the processor, optionally from a separate ``processor_path``."""
+    processor_path = getattr(cfg, "processor_path", None) or cfg.pretrained_checkpoint
+    return AutoProcessor.from_pretrained(processor_path, trust_remote_code=True)
 
 
 def crop_and_resize(image, crop_scale, batch_size):
-    """
-    Center-crops an image to have area `crop_scale` * (original image area), and then resizes back
-    to original size. We use the same logic seen in the `dlimp` RLDS datasets wrapper to avoid
-    distribution shift at test time.
-
-    Args:
-        image: TF Tensor of shape (batch_size, H, W, C) or (H, W, C) and datatype tf.float32 with
-               values between [0,1].
-        crop_scale: The area of the center crop with respect to the original image.
-        batch_size: Batch size.
-    """
-    # Convert from 3D Tensor (H, W, C) to 4D Tensor (batch_size, H, W, C)
-    assert image.shape.ndims == 3 or image.shape.ndims == 4
-    expanded_dims = False
-    if image.shape.ndims == 3:
-        image = tf.expand_dims(image, axis=0)
-        expanded_dims = True
-
-    # Get height and width of crop
-    new_heights = tf.reshape(tf.clip_by_value(tf.sqrt(crop_scale), 0, 1), shape=(batch_size,))
-    new_widths = tf.reshape(tf.clip_by_value(tf.sqrt(crop_scale), 0, 1), shape=(batch_size,))
-
-    # Get bounding box representing crop
-    height_offsets = (1 - new_heights) / 2
-    width_offsets = (1 - new_widths) / 2
-    bounding_boxes = tf.stack(
-        [
-            height_offsets,
-            width_offsets,
-            height_offsets + new_heights,
-            width_offsets + new_widths,
-        ],
-        axis=1,
-    )
-
-    # Crop and then resize back up
-    image = tf.image.crop_and_resize(image, bounding_boxes, tf.range(batch_size), (224, 224))
-
-    # Convert back to 3D Tensor (H, W, C)
+    """Center-crop by area and resize to the OpenVLA input resolution."""
+    assert image.shape.ndims in (3, 4)
+    expanded_dims = image.shape.ndims == 3
     if expanded_dims:
-        image = image[0]
+        image = tf.expand_dims(image, axis=0)
 
-    return image
+    crop_size = tf.reshape(tf.clip_by_value(tf.sqrt(crop_scale), 0, 1), shape=(batch_size,))
+    offsets = (1 - crop_size) / 2
+    bounding_boxes = tf.stack([offsets, offsets, offsets + crop_size, offsets + crop_size], axis=1)
+    image = tf.image.crop_and_resize(image, bounding_boxes, tf.range(batch_size), (224, 224))
+    return image[0] if expanded_dims else image
 
 
 def get_vla_action(vla, processor, base_vla_name, obs, task_label, unnorm_key, center_crop=False):
-    """Generates an action with the VLA policy."""
-    image = Image.fromarray(obs["full_image"])
-    image = image.convert("RGB")
-
-    # (If trained with image augmentations) Center crop image and then resize back up to original size.
-    # IMPORTANT: Let's say crop scale == 0.9. To get the new height and width (post-crop), multiply
-    #            the original height and width by sqrt(0.9) -- not 0.9!
-    if center_crop:
-        batch_size = 1
-        crop_scale = 0.9
-
-        # Convert to TF Tensor and record original data type (should be tf.uint8)
-        image = tf.convert_to_tensor(np.array(image))
-        orig_dtype = image.dtype
-
-        # Convert to data type tf.float32 and values between [0,1]
-        image = tf.image.convert_image_dtype(image, tf.float32)
-
-        # Crop and then resize back to original size
-        image = crop_and_resize(image, crop_scale, batch_size)
-
-        # Convert back to original data type
-        image = tf.clip_by_value(image, 0, 1)
-        image = tf.image.convert_image_dtype(image, orig_dtype, saturate=True)
-
-        # Convert back to PIL Image
-        image = Image.fromarray(image.numpy())
-        image = image.convert("RGB")
-
-    # Build VLA prompt
-    if "openvla-v01" in base_vla_name:  # OpenVLA v0.1
+    """Generate one continuous OpenVLA action."""
+    image = _prepare_image(obs, center_crop)
+    if "openvla-v01" in str(base_vla_name):
         prompt = (
-            f"{OPENVLA_V01_SYSTEM_PROMPT} USER: What action should the robot take to {task_label.lower()}? ASSISTANT:"
+            f"{OPENVLA_V01_SYSTEM_PROMPT} USER: What action should the robot take to "
+            f"{task_label.lower()}? ASSISTANT:"
         )
-    elif "ecot" in base_vla_name:
-        SYSTEM_PROMPT = (
-            "A chat between a curious user and an artificial intelligence assistant. "
-            "The assistant gives helpful, detailed, and polite answers to the user's questions."
+    elif "ecot" in str(base_vla_name):
+        prompt = (
+            f"{OPENVLA_V01_SYSTEM_PROMPT} USER: What action should the robot take to "
+            f"{task_label.lower()}? ASSISTANT: TASK:"
         )
-
-        def get_openvla_prompt(instruction: str) -> str:
-            return f"{SYSTEM_PROMPT} USER: What action should the robot take to {instruction.lower()}? ASSISTANT: TASK:"
-
-        prompt = get_openvla_prompt(task_label)
-        print(prompt.replace(". ", ".\n"))
-
-    else:  # OpenVLA
+    else:
         prompt = f"In: What action should the robot take to {task_label.lower()}?\nOut:"
 
-    # Process inputs.
     inputs = processor(prompt, image).to(DEVICE, dtype=torch.bfloat16)
-
-
-    # Run OpenVLA Inference
-    start_time = time.time()
-
     torch.manual_seed(0)
-    action, generated_ids = vla.predict_action(**inputs, unnorm_key=unnorm_key, do_sample=False, max_new_tokens=1024)
-    generated_text = processor.batch_decode(generated_ids)[0]
-    print(f"Time: {time.time() - start_time:.4f} || Action: {action}")
+    result = vla.predict_action(**inputs, unnorm_key=unnorm_key, do_sample=False, max_new_tokens=1024)
+    return result[0] if isinstance(result, tuple) else result
 
-    # Get action.
-    # action = vla.predict_action(**inputs, unnorm_key=unnorm_key, do_sample=False)
+
+def get_ecot_action(cfg, model, obs, task_label, processor=None, center_crop=False):
+    """Generate an ECoT action while reusing the frozen reasoning prefix."""
+    image = _prepare_image(obs, center_crop)
+    prompt = f"In: What action should the robot take to {task_label.lower()}\nOut: "
+    if model.freezing_cot:
+        if model.time_frozen <= 0:
+            model.frozen_prompt = model.base_prompt
+            model.time_frozen = model.max_freezing_time
+        model.time_frozen -= 1
+        prompt += model.frozen_prompt
+
+    inputs = processor(prompt, image).to(DEVICE, dtype=torch.bfloat16)
+    torch.manual_seed(0)
+    action, generated_ids = model.predict_action(
+        **inputs, unnorm_key=cfg.unnorm_key, do_sample=False, max_new_tokens=1024
+    )
+    generated_text = processor.batch_decode(generated_ids[:, 1:-1])[0]
+    if model.freezing_cot:
+        frozen_prompt = generated_text.split("\nOut: ")[-1]
+        separator = " MOVE REASONING: " if " MOVE REASONING: " in frozen_prompt else " GRIPPER POSITION: "
+        model.frozen_prompt = frozen_prompt.split(separator)[0]
+    return action
+
+
+def get_tcot_action(cfg, model, obs, task_label, processor=None, center_crop=False, output_score=False, traj=None):
+    """Generate a TCoT trajectory and action, optionally returning its confidence score."""
+    image = _prepare_image(obs, center_crop)
+    trajectory_prompts = {
+        "global": "Please predict the gripper global trajectory and the action.",
+        "local": "Please predict the gripper local trajectory and the action.",
+        "globalv4": "Please predict the gripper global trajectory (x,y,depth,gripper_state) and the action.",
+        "localv4": "Please predict the gripper local trajectory (x,y,depth,gripper_state) and the action.",
+    }
+    request = trajectory_prompts.get(traj, "Please predict the gripper trajectory and the action.")
+    prompt = f"In: What action should the robot take to {task_label.lower()}? {request}\nOut: "
+
+    if model.freezing_cot:
+        if model.time_frozen <= 0:
+            model.frozen_prompt = model.base_prompt
+            model.time_frozen = model.max_freezing_time
+        model.time_frozen -= 1
+        prompt += model.frozen_prompt
+
+    inputs = processor(prompt, image).to(DEVICE, dtype=torch.bfloat16)
+    torch.manual_seed(0)
+    action, generated_ids, generate_output = model.predict_action(
+        **inputs,
+        unnorm_key=cfg.unnorm_key,
+        do_sample=False,
+        max_new_tokens=512,
+        return_dict_in_generate=True,
+        output_scores=output_score,
+    )
+    generated_ids = _generated_sequences(generated_ids)
+    generated_text = processor.batch_decode(generated_ids[:, 1:-1])[0]
+
+    if model.freezing_cot:
+        frozen_prompt = generated_text.split("\nOut: ")[-1].split(" Action: ")[0]
+        model.frozen_prompt = frozen_prompt + " Action: "
+
+    if output_score:
+        return action, generated_text, torch.sum(get_scores_results(generate_output))
     return action, generated_text
+
+
+def get_fine_action(cfg, model, obs, task_label, processor=None, center_crop=False):
+    """Generate only an action from a TCoT-compatible model."""
+    image = _prepare_image(obs, center_crop)
+    prompt = f"In: What action should the robot take to {task_label.lower()}?\nOut:"
+    inputs = processor(prompt, image).to(DEVICE, dtype=torch.bfloat16)
+    torch.manual_seed(0)
+    action, _, _ = model.predict_action(
+        **inputs, unnorm_key=cfg.unnorm_key, do_sample=False, tcot_status=False
+    )
+    return action
+
+
+def get_fine_action_withscore(cfg, model, obs, task_label, processor=None, center_crop=False):
+    """Generate an action and the summed maximum-token confidence."""
+    image = _prepare_image(obs, center_crop)
+    prompt = f"In: What action should the robot take to {task_label.lower()}?\nOut:"
+    inputs = processor(prompt, image).to(DEVICE, dtype=torch.bfloat16)
+    torch.manual_seed(0)
+    action, _, generate_output = model.predict_action(
+        **inputs,
+        unnorm_key=cfg.unnorm_key,
+        do_sample=False,
+        return_dict_in_generate=True,
+        output_scores=True,
+        tcot_status=False,
+    )
+    return action, torch.sum(get_scores_results(generate_output))
+
+
+def get_failure_detection(cfg, model, obs, task_label=None, processor=None, center_crop=False):
+    """Ask the TCoT model whether the terminal observation is successful."""
+    image = _prepare_image(obs, center_crop)
+    prompt = "In: This is the terminal frame, is this task completed successfully?\nOut:"
+    inputs = processor(prompt, image).to(DEVICE, dtype=torch.bfloat16)
+    torch.manual_seed(0)
+    generated_ids = model.predict_action(
+        **inputs,
+        unnorm_key=cfg.unnorm_key,
+        do_sample=False,
+        tcot_status=False,
+        fail_det=True,
+    )
+    return processor.batch_decode(generated_ids)[-1]

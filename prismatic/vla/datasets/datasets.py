@@ -8,7 +8,7 @@ format to OpenVLA, IterableDataset shim.
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Tuple, Type
+from typing import Any, Dict, Optional, Tuple, Type
 
 import numpy as np
 import torch
@@ -158,6 +158,8 @@ class RLDSDataset(IterableDataset):
         shuffle_buffer_size: int = 256_000,
         train: bool = True,
         image_aug: bool = False,
+        trajectory_data_dir: Optional[Path] = None,
+        trajectory_tcot: bool = True,
     ) -> None:
         """Lightweight wrapper around RLDS TFDS Pipeline for use with PyTorch/OpenVLA Data Loaders."""
         self.data_root_dir, self.data_mix, self.batch_transform = data_root_dir, data_mix, batch_transform
@@ -179,6 +181,9 @@ class RLDSDataset(IterableDataset):
             load_language=True,
             action_proprio_normalization_type=NormalizationType.BOUNDS_Q99,
         )
+        for dataset_kwargs in per_dataset_kwargs:
+            dataset_kwargs["trajectory_data_dir"] = trajectory_data_dir
+            dataset_kwargs["trajectory_tcot"] = trajectory_tcot
         rlds_config = dict(
             traj_transform_kwargs=dict(
                 window_size=1,                                      # If we wanted to feed / predict more than one step

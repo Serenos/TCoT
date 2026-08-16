@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 from functools import partial
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
 import dlimp as dl
@@ -57,7 +58,7 @@ def make_dataset_from_rlds(
     action_normalization_mask: Optional[List[bool]] = None,
     num_parallel_reads: int = tf.data.AUTOTUNE,
     num_parallel_calls: int = tf.data.AUTOTUNE,
-    reasoning_dataset_path: str = "/home/lixiang/codebase/embodied-CoT/datasets/libero/embodied_features_libero_spatial.json", #"~/.cache/reasonings_dataset.json",
+    trajectory_data_dir: Optional[Union[str, Path]] = None,
     trajectory_tcot: bool = True,
 ) -> Tuple[dl.DLataset, dict]:
     """
@@ -150,14 +151,28 @@ def make_dataset_from_rlds(
     # with open(reasoning_dataset_path, "r") as f:
     #     reasoning_dataset = json.load(f)
 
-    if  "fail" not in name and trajectory_tcot:
-        traj_dataset_path = f'/home/lixiang/codebase/embodied-CoT/scripts/generate_trajectory/trajectory_data/full_trajectory_v3.1_{name}.json' #v4 [x,y,depth,gripper_state]
-        if os.path.isfile(traj_dataset_path):
-            print(f"Loading from local checkpoint path `{traj_dataset_path}`.............................")
-            with open(traj_dataset_path, "r") as f:
-                trajectory_dataset = json.load(f)
-        else:
-            print("No trajectory file loaded..............................................................")
+    if "fail" not in name and trajectory_tcot:
+        if trajectory_data_dir is None:
+            trajectory_data_dir = Path(__file__).resolve().parents[4] / "scripts/generate_trajectory/trajectory_data"
+        traj_dataset_path = Path(trajectory_data_dir).expanduser() / f"full_trajectory_v3.1_{name}.json"
+        if not traj_dataset_path.is_file():
+            raise FileNotFoundError(
+                f"TCoT trajectory annotations not found: {traj_dataset_path}. "
+                "Pass --trajectory_data_dir to finetune.py or generate the annotations first."
+            )
+        print(f"Loading trajectory annotations from `{traj_dataset_path}`")
+        with traj_dataset_path.open() as f:
+            trajectory_dataset = json.load(f)
+
+    def annotation_file_id(file_path: str) -> str:
+        """Return the portable part of an RLDS/annotation source path.
+
+        Released annotations contain absolute paths from the machine on which
+        LIBERO was converted.  Joining on the basename keeps those annotations
+        usable when the same HDF5 files are converted in another directory.
+        LIBERO task filenames are unique within each registered suite.
+        """
+        return str(file_path).replace("\\", "/").rsplit("/", 1)[-1]
 
     def make_tf_dict(raw_dict):
         print("Building the reasoning dict...")
@@ -174,6 +189,7 @@ def make_dataset_from_rlds(
         has_reasoning = [0, 0]
 
         for file_name in raw_dict.keys():
+            file_id = annotation_file_id(file_name)
             for episode_id in raw_dict[file_name].keys():
                 if "reasoning" not in raw_dict[file_name][episode_id].keys():
                     has_reasoning[0] += 1
@@ -182,7 +198,7 @@ def make_dataset_from_rlds(
                     has_reasoning[1] += 1
 
                 for i in raw_dict[file_name][episode_id]["reasoning"].keys():
-                    keys.append(file_name + "_" + str(episode_id) + "_" + i)
+                    keys.append(file_id + "_" + str(episode_id) + "_" + i)
                     reasoning_dict = raw_dict[file_name][episode_id]["reasoning"][i]
 
                     gripper_lookahead_n = 5  # list this many future positions of the gripper
@@ -249,6 +265,7 @@ def make_dataset_from_rlds(
         print(f'dataset: {name}, suite: {suite}')
 
         for file_name in raw_dict.keys():
+            file_id = annotation_file_id(file_name)
             for episode_id in raw_dict[file_name].keys():
                 if "trajectory_points" not in raw_dict[file_name][episode_id].keys():
                     has_trajectory[0] += 1
@@ -267,7 +284,7 @@ def make_dataset_from_rlds(
 
                 #global_trajectory:
                 for i in range(len(trajectory_points)):
-                    keys.append(file_name + "_" + str(episode_id) + "_" + str(i))
+                    keys.append(file_id + "_" + str(episode_id) + "_" + str(i))
                     trajectory = []
                     for j in range(global_horizon//global_sampeling_interval):
                         if j*global_sampeling_interval <  len(trajectory_points):
@@ -297,6 +314,7 @@ def make_dataset_from_rlds(
         local_sampeling_interval = 2
 
         for file_name in raw_dict.keys():
+            file_id = annotation_file_id(file_name)
             for episode_id in raw_dict[file_name].keys():
                 if "trajectory_points" not in raw_dict[file_name][episode_id].keys():
                     has_trajectory[0] += 1
@@ -312,7 +330,7 @@ def make_dataset_from_rlds(
                     trajectory_points = [[int(p) if i!=3 else int(255*p) for i, p in enumerate(pair)] for pair in trajectory_points]
                 #local_trajectory:
                 for i in range(len(trajectory_points)):
-                    keys.append(file_name + "_" + str(episode_id) + "_" + str(i))
+                    keys.append(file_id + "_" + str(episode_id) + "_" + str(i))
                     trajectory = []
                     for j in range(local_horizon//local_sampeling_interval):
                         if i + j*local_sampeling_interval <  len(trajectory_points):
@@ -391,7 +409,10 @@ def make_dataset_from_rlds(
         # episode_id = traj["_traj_index"][0] #for libero
         # print('traj["_traj_index"][0]:', episode_id)
 
-        file_names = tf.repeat(file_name, traj_len)
+        # Match the portable basename used by the released annotation JSONs.
+        # This accepts both POSIX and Windows-style metadata paths.
+        file_id = tf.strings.regex_replace(file_name, r"^.*[\\/]", "")
+        file_names = tf.repeat(file_id, traj_len)
         
         indices = tf.as_string(tf.range(traj_len))
         #reasonings = reasoning_dataset.lookup(file_names + "_" + episode_ids + "_" + indices)

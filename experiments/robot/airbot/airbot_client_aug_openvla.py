@@ -156,7 +156,6 @@ if __name__ == "__main__":
     # debug with training data to inference
     # import os
     # import cv2
-    # dir_path = '/home/cvailab/codebase/openvla/debug_vis/e3'
     # image_path_list = os.listdir(dir_path)
     # image_path_list.sort()
     # image_path_list = image_path_list

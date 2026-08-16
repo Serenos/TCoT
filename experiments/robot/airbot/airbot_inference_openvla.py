@@ -42,7 +42,9 @@ class GenerateConfig:
     # Model-specific parameters
     #################################################################################################################
     model_family: str = "openvla"                    # Model family
-    pretrained_checkpoint: Union[str, Path] = "/home/cvailab/codebase/embodied-CoT/openvla/openvla-7b"     # Pretrained checkpoint path
+    pretrained_checkpoint: Union[str, Path] = "openvla/openvla-7b"
+    adapter_path: Optional[Path] = None
+    dataset_statistics_path: Optional[Path] = None
     load_in_8bit: bool = False                       # (For OpenVLA only) Load with 8-bit quantization
     load_in_4bit: bool = False                       # (For OpenVLA only) Load with 4-bit quantization
 
@@ -224,9 +226,9 @@ if __name__ == "__main__":
     # init VLA model
     set_seed_everywhere(cfg.seed)
     # Load model from lora
-    using_lora = True
+    using_lora = cfg.adapter_path is not None
     if using_lora:
-        adapter_dir = "/home/cvailab/codebase/embodied-CoT/openvla/exp_model/lora_model_airbot/openvla-7b+airbot_mix+openvla+pick_plate2_skip1stop1+cofintune0.0/step_500"
+        adapter_dir = cfg.adapter_path
         print(f'loading lora model from {adapter_dir} for inference, base model from {cfg.pretrained_checkpoint}')
         
     else:
@@ -249,9 +251,9 @@ if __name__ == "__main__":
         model = model.to(DEVICE)
 
     # Load dataset stats used during finetuning (for action un-normalization).
-    dataset_statistics_path = os.path.join(cfg.pretrained_checkpoint, "dataset_statistics.json")
-    if os.path.isfile(dataset_statistics_path):
-        with open(dataset_statistics_path, "r") as f:
+    dataset_statistics_path = cfg.dataset_statistics_path or Path(cfg.pretrained_checkpoint) / "dataset_statistics.json"
+    if dataset_statistics_path.is_file():
+        with dataset_statistics_path.open() as f:
             norm_stats = json.load(f)
         model.norm_stats = norm_stats
     #print('model.norm_stats: ', model.norm_stats)

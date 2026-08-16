@@ -1,12 +1,16 @@
 
-# basically from /opt/MVS/Samples/64/Python/GrabImage
+# Based on the vendor MVS Python GrabImage sample.
 
+import os
 import sys
 import cv2
 import numpy as np
 import time
 
-sys.path.append("/opt/MVS/Samples/64/Python/MvImport")
+mv_camera_python_dir = os.environ.get("MVCAMERA_PYTHON_DIR")
+if not mv_camera_python_dir:
+    raise RuntimeError("Set MVCAMERA_PYTHON_DIR to the vendor MVS Python binding directory.")
+sys.path.append(mv_camera_python_dir)
 from MvCameraControl_class import *
 
 SDKVersion = MvCamera.MV_CC_GetSDKVersion()

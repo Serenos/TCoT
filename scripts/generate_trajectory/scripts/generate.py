@@ -8,6 +8,7 @@ import os
 import json
 import numpy as np
 from tqdm import tqdm
+from pathlib import Path
 from utils import process_trajectory, get_corrected_positions, get_gripper_mask, get_bounding_boxes, show_box, mask_to_pos_naive, sq
 
 class NumpyFloatValuesEncoder(json.JSONEncoder):
@@ -20,11 +21,13 @@ class NumpyFloatValuesEncoder(json.JSONEncoder):
 
 if __name__ == '__main__':
 
-    local_path="/home/lixiang/codebase/embodied-CoT/datasets/libero_spatial/libero_spatial/1.0.0"
+    project_root = Path(__file__).resolve().parents[3]
+    local_path = Path(os.environ.get("TCOT_DATASET_DIR", project_root / "datasets/libero_spatial/libero_spatial/1.0.0"))
     builder = tfds.builder_from_directory(builder_dir=local_path)
     ds = builder.as_dataset(split=f'train[{0}%:{100}%]')
 
-    results_path = '/home/lixiang/codebase/embodied-CoT/scripts/generate_trajectory/trajectory_data'
+    results_path = Path(os.environ.get("TCOT_TRAJECTORY_DATA_DIR", project_root / "scripts/generate_trajectory/trajectory_data"))
+    results_path.mkdir(parents=True, exist_ok=True)
     results_json_path = os.path.join(results_path, "full_trajectory_liberospatial.json")
 
 

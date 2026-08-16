@@ -30,8 +30,8 @@ from libero.libero import benchmark
 
 import wandb
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
-# Append current directory so that interpreter can find experiments.robot
-sys.path.append("../..")
+REPO_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, os.fspath(REPO_ROOT))
 from experiments.robot.libero.libero_utils import (
     get_libero_dummy_action,
     get_libero_env,
@@ -40,9 +40,7 @@ from experiments.robot.libero.libero_utils import (
     save_rollout_video,
 )
 from experiments.robot.openvla_utils import (
-    get_processor,                                         
-    get_ecot_action, 
-    get_vla_action, 
+    get_processor,
     get_tcot_action, 
     get_fine_action, 
     get_fine_action_withscore,
@@ -80,7 +78,9 @@ class GenerateConfig:
     # Model-specific parameters
     #################################################################################################################
     model_family: str = "openvla"                    # Model family
-    pretrained_checkpoint: Union[str, Path] = "/home/cvailab/codebase/embodied-CoT/openvla/openvla-7b"     # Pretrained checkpoint path
+    pretrained_checkpoint: Union[str, Path] = "openvla/openvla-7b"  # Local path or Hugging Face model ID
+    adapter_path: Optional[Path] = None                 # Optional TCoT LoRA checkpoint
+    dataset_statistics_path: Optional[Path] = None      # Required if stats are not in the model directory
     load_in_8bit: bool = False                       # (For OpenVLA only) Load with 8-bit quantization
     load_in_4bit: bool = False                       # (For OpenVLA only) Load with 4-bit quantization
 
@@ -173,7 +173,7 @@ def draw_line(img, score_list):
 @draccus.wrap()
 def eval_libero(cfg: GenerateConfig) -> None:
     assert cfg.pretrained_checkpoint is not None, "cfg.pretrained_checkpoint must not be None!"
-    if "image_aug" in cfg.pretrained_checkpoint:
+    if "image_aug" in str(cfg.pretrained_checkpoint):
         assert cfg.center_crop, "Expecting `center_crop==True` because model was trained with image augmentations!"
     assert not (cfg.load_in_8bit and cfg.load_in_4bit), "Cannot use both 8-bit and 4-bit quantization!"
 
@@ -188,9 +188,9 @@ def eval_libero(cfg: GenerateConfig) -> None:
     #model = get_model(cfg)
 
     # Load model from lora
-    using_lora = True
+    using_lora = cfg.adapter_path is not None
     if using_lora:
-        adapter_dir = "/home/cvailab/codebase/embodied-CoT/openvla/exp_model/lora_model/openvla-7b+libero+tcot+multitask_0.5_data_s3w+cofintune0.3/step_10000"
+        adapter_dir = cfg.adapter_path
         print(f'loading lora model from {adapter_dir} for inference, base model from {vla_path}')
         
     else:
@@ -216,9 +216,9 @@ def eval_libero(cfg: GenerateConfig) -> None:
         
 
     # Load dataset stats used during finetuning (for action un-normalization).
-    dataset_statistics_path = os.path.join(cfg.pretrained_checkpoint, "dataset_statistics.json")
-    if os.path.isfile(dataset_statistics_path):
-        with open(dataset_statistics_path, "r") as f:
+    dataset_statistics_path = cfg.dataset_statistics_path or Path(cfg.pretrained_checkpoint) / "dataset_statistics.json"
+    if dataset_statistics_path.is_file():
+        with dataset_statistics_path.open() as f:
             norm_stats = json.load(f)
         model.norm_stats = norm_stats
     #print('model.norm_stats: ', model.norm_stats)

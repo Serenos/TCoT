@@ -30,8 +30,8 @@ from libero.libero import benchmark
 
 import wandb
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
-# Append current directory so that interpreter can find experiments.robot
-sys.path.append("../..")
+REPO_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, os.fspath(REPO_ROOT))
 from experiments.robot.libero.libero_utils import (
     get_libero_dummy_action,
     get_libero_env,
@@ -39,7 +39,7 @@ from experiments.robot.libero.libero_utils import (
     quat2axisangle,
     save_rollout_video,
 )
-from experiments.robot.openvla_utils import get_processor, get_ecot_action, get_vla_action
+from experiments.robot.openvla_utils import get_processor, get_vla_action
 from experiments.robot.robot_utils import (
     DATE_TIME,
     get_action,
@@ -58,7 +58,7 @@ import json
 from transformers import AutoModelForVision2Seq, AutoProcessor, BitsAndBytesConfig
 from transformers import AutoConfig, AutoImageProcessor
 from prismatic.extern.hf.configuration_prismatic import OpenVLAConfig
-from prismatic.extern.hf.modeling_prismatic import OpenVLAForActionPrediction, EcotForActionPrediction
+from prismatic.extern.hf.modeling_prismatic import OpenVLAForActionPrediction
 from prismatic.extern.hf.processing_prismatic import PrismaticImageProcessor, PrismaticProcessor
 # python experiments/robot/libero/run_libero_eval_ecot.py   --model_family openvla   --pretrained_checkpoint exp_model/openvla-7b+libero_spatial_ecot_s5000/   --task_suite_name libero_spatial --center_crop True
 # python experiments/robot/libero/run_libero_eval_ecot.py   --model_family openvla   --pretrained_checkpoint openvla-7b/   --task_suite_name libero_spatial --center_crop True
@@ -72,7 +72,9 @@ class GenerateConfig:
     # Model-specific parameters
     #################################################################################################################
     model_family: str = "openvla"                    # Model family
-    pretrained_checkpoint: Union[str, Path] = "/home/cvailab/codebase/embodied-CoT/openvla/openvla-7b"     # Pretrained checkpoint path
+    pretrained_checkpoint: Union[str, Path] = "openvla/openvla-7b"  # Local path or Hugging Face model ID
+    adapter_path: Optional[Path] = None                 # Optional OpenVLA LoRA checkpoint
+    dataset_statistics_path: Optional[Path] = None
     load_in_8bit: bool = False                       # (For OpenVLA only) Load with 8-bit quantization
     load_in_4bit: bool = False                       # (For OpenVLA only) Load with 4-bit quantization
 
@@ -103,7 +105,7 @@ class GenerateConfig:
 @draccus.wrap()
 def eval_libero(cfg: GenerateConfig) -> None:
     assert cfg.pretrained_checkpoint is not None, "cfg.pretrained_checkpoint must not be None!"
-    if "image_aug" in cfg.pretrained_checkpoint:
+    if "image_aug" in str(cfg.pretrained_checkpoint):
         assert cfg.center_crop, "Expecting `center_crop==True` because model was trained with image augmentations!"
     assert not (cfg.load_in_8bit and cfg.load_in_4bit), "Cannot use both 8-bit and 4-bit quantization!"
 
@@ -117,10 +119,11 @@ def eval_libero(cfg: GenerateConfig) -> None:
     #model = get_model(cfg)
 
     # Load model from lora
-    adapter_dir = "/home/cvailab/codebase/embodied-CoT/openvla/exp_model/lora_model/openvla-7b+libero+openvla+multitask_0.25_data_s3w+cofintune0.3/step_30000"
-    #run_dir = '/home/lixiang/codebase/embodied-CoT/runs/openvla-7b+libero_spatial+b16+lr-0.0005+lora-r32+dropout-0.0'
     vla_path = cfg.pretrained_checkpoint
-    print(f'loading lora model from {adapter_dir} for inference, base model from {vla_path}')
+    if cfg.adapter_path is not None:
+        print(f"Loading LoRA model from {cfg.adapter_path}; base model: {vla_path}")
+    else:
+        print(f"Loading model from {vla_path}")
 
     AutoConfig.register("openvla", OpenVLAConfig)
     AutoImageProcessor.register(OpenVLAConfig, PrismaticImageProcessor)
@@ -131,15 +134,15 @@ def eval_libero(cfg: GenerateConfig) -> None:
     base_vla = AutoModelForVision2Seq.from_pretrained(
         vla_path, torch_dtype=torch.bfloat16, low_cpu_mem_usage=True, trust_remote_code=True
     )
-    model = PeftModel.from_pretrained(base_vla, adapter_dir)
+    model = PeftModel.from_pretrained(base_vla, cfg.adapter_path) if cfg.adapter_path is not None else base_vla
     DEVICE = torch.device("cuda:1") if torch.cuda.is_available() else torch.device("cpu")
     if not cfg.load_in_8bit and not cfg.load_in_4bit:
         model = model.to(DEVICE)
 
     # Load dataset stats used during finetuning (for action un-normalization).
-    dataset_statistics_path = os.path.join(cfg.pretrained_checkpoint, "dataset_statistics.json")
-    if os.path.isfile(dataset_statistics_path):
-        with open(dataset_statistics_path, "r") as f:
+    dataset_statistics_path = cfg.dataset_statistics_path or Path(cfg.pretrained_checkpoint) / "dataset_statistics.json"
+    if dataset_statistics_path.is_file():
+        with dataset_statistics_path.open() as f:
             norm_stats = json.load(f)
         model.norm_stats = norm_stats
 

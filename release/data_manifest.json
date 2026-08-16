@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "datasets": [
+    {
+      "name": "libero_spatial",
+      "kind": "successful_demonstrations",
+      "episodes": 432,
+      "hf_repo": "Sereno/TCoT-LIBERO-RLDS",
+      "subfolder": "libero_spatial/1.0.0",
+      "status": "released",
+      "trajectory_annotation": "scripts/generate_trajectory/trajectory_data/full_trajectory_v3.1_libero_spatial.json",
+      "annotation_sha256": "023478dfdc435e0b1e4f895ed589918190f97e727cdd05c13f2e2f9605a32b36"
+    },
+    {
+      "name": "libero_object",
+      "kind": "successful_demonstrations",
+      "episodes": 454,
+      "hf_repo": "Sereno/TCoT-LIBERO-RLDS",
+      "subfolder": "libero_object/1.0.0",
+      "status": "released",
+      "trajectory_annotation": "scripts/generate_trajectory/trajectory_data/full_trajectory_v3.1_libero_object.json",
+      "annotation_sha256": "ed5adcb510ab1406673080c2d966996edd4b99975b7d00ec545f6118cd6e4d38"
+    },
+    {
+      "name": "libero_goal",
+      "kind": "successful_demonstrations",
+      "episodes": 428,
+      "hf_repo": "Sereno/TCoT-LIBERO-RLDS",
+      "subfolder": "libero_goal/1.0.0",
+      "status": "released",
+      "trajectory_annotation": "scripts/generate_trajectory/trajectory_data/full_trajectory_v3.1_libero_goal.json",
+      "annotation_sha256": "09ec76332332975f23c06726cc94e5aaf967cd31a731a44f3c14db8afc6ddc98"
+    },
+    {
+      "name": "liber_o10",
+      "kind": "successful_demonstrations",
+      "episodes": 379,
+      "hf_repo": "Sereno/TCoT-LIBERO-RLDS",
+      "subfolder": "liber_o10/1.0.0",
+      "status": "released",
+      "trajectory_annotation": "scripts/generate_trajectory/trajectory_data/full_trajectory_v3.1_liber_o10.json",
+      "annotation_sha256": "035fcc4e98f9aee5d45b56c36d453b5cc26565e1f5dfa80df317b1da7b5bf22f"
+    },
+    {
+      "name": "libero_10_fail200try_end60",
+      "kind": "failed_rollout_terminal_windows",
+      "episodes": 115,
+      "terminal_window": 60,
+      "tfds_num_bytes": 239794933,
+      "mixture_weight": 0.1,
+      "paired_success_dataset": "liber_o10",
+      "hf_repo": "Sereno/TCoT-LIBERO-RLDS",
+      "subfolder": "libero_10_fail200try_end60/1.0.0",
+      "status": "released"
+    }
+  ],
+  "notes": [
+    "The LIBERO benchmark provides 500 source demonstrations per suite; unsuccessful regenerated demonstrations are filtered, so retained counts are lower.",
+    "The historical dataset key liber_o10 is intentional."
+  ]
+}

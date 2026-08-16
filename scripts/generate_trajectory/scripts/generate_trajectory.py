@@ -9,17 +9,23 @@ import json
 import numpy as np
 from tqdm import tqdm
 import torch
+from pathlib import Path
 
-suit = 'liber_o10' #libero_spatial, libero_goal, libero_object, liber_o10
-device = 'cuda:1'
-cotracker = torch.hub.load(os.path.join(os.path.expanduser("~"), ".cache/torch/hub/facebookresearch_co-tracker_main/"), "cotracker3_offline", source="local").to(device)
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+suit = os.environ.get("TCOT_SUITE", "liber_o10")
+device = os.environ.get("TCOT_DEVICE", "cuda:0")
+data_root = Path(os.environ.get("TCOT_DATA_ROOT", PROJECT_ROOT / "datasets/libero_new"))
+output_root = Path(os.environ.get("TCOT_OUTPUT_ROOT", PROJECT_ROOT / "scripts/generate_trajectory"))
+cotracker_repo = Path(os.environ.get("COTRACKER_REPO", Path.home() / ".cache/torch/hub/facebookresearch_co-tracker_main"))
+cotracker = torch.hub.load(str(cotracker_repo), "cotracker3_offline", source="local").to(device)
 
 
 def as_gif(images, episode_id):
     # Render the images as the gif:
-    path = f'/home/lixiang/codebase/embodied-CoT/scripts/generate_trajectory/trajectory_vis3/{suit}/{suit}_{episode_id}.gif'
+    path = output_root / "trajectory_vis3" / suit / f"{suit}_{episode_id}.gif"
+    path.parent.mkdir(parents=True, exist_ok=True)
     images[0].save(path, save_all=True, append_images=images[1:], duration=200, loop=0)
-    gif_bytes = open(path,'rb').read()
+    gif_bytes = path.read_bytes()
     return gif_bytes
 
 def get_trajectory_by_cotracker(episode, episode_id, plot=False):
@@ -59,11 +65,12 @@ class NumpyFloatValuesEncoder(json.JSONEncoder):
 
 if __name__ == '__main__':
 
-    local_path=f"/home/lixiang/codebase/embodied-CoT/datasets/libero_new/{suit}/1.0.0"
+    local_path = data_root / suit / "1.0.0"
     builder = tfds.builder_from_directory(builder_dir=local_path)
     ds = builder.as_dataset(split=f'train[{0}%:{100}%]')
 
-    results_path = '/home/lixiang/codebase/embodied-CoT/scripts/generate_trajectory/trajectory_data'
+    results_path = output_root / "trajectory_data"
+    results_path.mkdir(parents=True, exist_ok=True)
     results_json_path = os.path.join(results_path, f"full_trajectory_v3_{suit}.json")
 
 

@@ -1,16 +1,18 @@
 import pickle
+import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Union
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, os.fspath(REPO_ROOT))
 
 import draccus
 import zmq
 
 from prismatic.conf import ModelConfig, ModelRegistry
 
-# TODO (@moojink) Hack so that the interpreter can find experiments.robot
-sys.path.append("../..")
 from experiments.bridge.utils import get_model
 
 
@@ -25,10 +27,7 @@ class GenerateConfig:
     model_family: str = "llava"                                 # Base VLM model family (for prompt builder)
 
     # Model Parameters
-    pretrained_checkpoint: Union[str, Path] = Path(             # Pretrained VLA checkpoint to load
-        "/scr/moojink/checkpoints/tri/reproduction-llava-v15+mx-bridge+n1+b32+x7/checkpoints/"
-        "step-077500-epoch-00-loss=0.0488.pt"
-    )
+    pretrained_checkpoint: Optional[Path] = None                # Pass with --pretrained_checkpoint
 
     # Environment-Specific Parameters
     host_ip: str = "localhost"

@@ -592,12 +592,13 @@ class TcotSearchForActionPrediction(PrismaticForConditionalGeneration):
         """Thin wrapper around super().generate() that decodes predicted actions and de-normalizes them."""
         if fail_det:
             generated_ids = self.generate(input_ids, max_new_tokens=1, **kwargs)
-            return generated_ids[0]
+            generated_ids = generated_ids.sequences if hasattr(generated_ids, "sequences") else generated_ids
+            return generated_ids
         # Run VLA inference
         # Extract predicted action tokens and translate into (normalized) continuous actions
         if tcot_status:
-            generated_dicts = self.generate(input_ids, **kwargs)
-            generated_ids = generated_dicts.sequences
+            generated_output = self.generate(input_ids, **kwargs)
+            generated_ids = generated_output.sequences if hasattr(generated_output, "sequences") else generated_output
             predicted_action_token_ids = generated_ids[0, -self.get_action_dim(unnorm_key)-1: -1].cpu().numpy()
         else:
             # We need to add this special empty token ('') after the colon (':') token in "ASSISTANT:"
@@ -605,8 +606,8 @@ class TcotSearchForActionPrediction(PrismaticForConditionalGeneration):
             input_ids = torch.cat(
                 (input_ids, torch.unsqueeze(torch.Tensor([29871]).long(), dim=0).to(input_ids.device)), dim=1
             )
-            generated_dicts = self.generate(input_ids, max_new_tokens=self.get_action_dim(unnorm_key), **kwargs)
-            generated_ids = generated_dicts.sequences
+            generated_output = self.generate(input_ids, max_new_tokens=self.get_action_dim(unnorm_key), **kwargs)
+            generated_ids = generated_output.sequences if hasattr(generated_output, "sequences") else generated_output
             # Extract predicted action tokens and translate into (normalized) continuous actions
             predicted_action_token_ids = generated_ids[0, -self.get_action_dim(unnorm_key) :].cpu().numpy()
             
@@ -624,7 +625,7 @@ class TcotSearchForActionPrediction(PrismaticForConditionalGeneration):
             normalized_actions,
         )
 
-        return actions, generated_ids, generated_dicts
+        return actions, generated_ids, generated_output
 
     @staticmethod
     def _check_unnorm_key(norm_stats: Dict[str, Dict[str, Any]], unnorm_key: Optional[str]) -> str:

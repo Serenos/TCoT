@@ -1,4 +1,34 @@
 scripts/*
 !scripts/generate_trajectory/
 !scripts/generate_trajectory/**
+!scripts/data/
+!scripts/data/**
+!scripts/release/
+!scripts/release/**
 
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+release_staging/
+.hf_token
+*credentials*
+
+# Experiment artifacts
+adapter-tmp/
+runs/
+wandb/
+experiments/logs/
+rollouts/
+rollouts_real/
+
+# Local datasets and model checkpoints
+datasets/
+openvla-7b/
+
+# Python/editor caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.vscode/

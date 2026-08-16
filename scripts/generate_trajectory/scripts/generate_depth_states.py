@@ -17,7 +17,14 @@ from tqdm import tqdm
 import os
 import json
 import numpy as np
+from pathlib import Path
 from sklearn.linear_model import RANSACRegressor
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+SUITE = os.environ.get("TCOT_SUITE", "libero_spatial")
+DEVICE = os.environ.get("TCOT_DEVICE", "cuda:0")
+DATA_ROOT = Path(os.environ.get("TCOT_DATA_ROOT", PROJECT_ROOT / "datasets/libero_new"))
+OUTPUT_ROOT = Path(os.environ.get("TCOT_OUTPUT_ROOT", PROJECT_ROOT / "scripts/generate_trajectory"))
 
 def as_gif(images, path):
   # Render the images as the gif:
@@ -60,10 +67,10 @@ class NumpyFloatValuesEncoder(json.JSONEncoder):
         return json.JSONEncoder.default(self, obj)
 
 def generate_depth_map():
-    suit = 'libero_spatial'
-    device='cuda:3'
+    suit = SUITE
+    device = DEVICE
 
-    local_path=f"/home/lixiang/codebase/embodied-CoT/datasets/libero_new/{suit}/1.0.0"
+    local_path = DATA_ROOT / suit / "1.0.0"
     builder = tfds.builder_from_directory(builder_dir=local_path)
     ds = builder.as_dataset(split=f'train[{0}%:{100}%]')
 
@@ -92,19 +99,20 @@ def generate_depth_map():
             depth = pipe(image)["depth"]
             depth_list.append(depth)
         
-        as_gif(images=depth_list, path=f'/home/lixiang/codebase/embodied-CoT/scripts/generate_trajectory/trajectory_depth/{suit}/depth_{episode_id}.gif')
+        depth_output = OUTPUT_ROOT / "trajectory_depth" / suit / f"depth_{episode_id}.gif"
+        depth_output.parent.mkdir(parents=True, exist_ok=True)
+        as_gif(images=depth_list, path=depth_output)
 
 def add_depth_to_trajectory(vis=False):
-    suit = 'libero_spatial'
-    device='cuda:3'
-    depth_path = f'/home/lixiang/codebase/embodied-CoT/scripts/generate_trajectory/trajectory_depth/{suit}'
+    suit = SUITE
+    depth_path = OUTPUT_ROOT / "trajectory_depth" / suit
 
-    results_path = '/home/lixiang/codebase/embodied-CoT/scripts/generate_trajectory/trajectory_data'
+    results_path = OUTPUT_ROOT / "trajectory_data"
     results_json_path = os.path.join(results_path, f"full_trajectory_v3_{suit}.json")
 
     depth_results_json_path = os.path.join(results_path, f"full_trajectory_v4_{suit}.json")
 
-    local_path=f"/home/lixiang/codebase/embodied-CoT/datasets/libero_new/{suit}/1.0.0"
+    local_path = DATA_ROOT / suit / "1.0.0"
     builder = tfds.builder_from_directory(builder_dir=local_path)
     ds = builder.as_dataset(split=f'train[{0}%:{100}%]')
 
@@ -170,11 +178,14 @@ def add_depth_to_trajectory(vis=False):
                 image = draw_traj(image, np.array(traj_depth_points))
 
             image_plt = [Image.fromarray(image) for image in images]
-            as_gif(images=image_plt, path=f'/home/lixiang/codebase/embodied-CoT/scripts/generate_trajectory/traj_depth_vis/smooth_depth_trajectory_{episode_id}.gif')
+            vis_path = OUTPUT_ROOT / "traj_depth_vis" / f"smooth_depth_trajectory_{episode_id}.gif"
+            vis_path.parent.mkdir(parents=True, exist_ok=True)
+            as_gif(images=image_plt, path=vis_path)
 
 
         trajs[filename][f'{idx}']['trajectory_points'] = traj_depth_points
         with open(depth_results_json_path, "w") as f:
             json.dump(trajs, f, cls=NumpyFloatValuesEncoder)
 
-add_depth_to_trajectory(vis=False)
+if __name__ == "__main__":
+    add_depth_to_trajectory(vis=False)

@@ -76,7 +76,13 @@ def get_openvla_prompt(instruction: str, openvla_path: Union[str, Path]) -> str:
 
 # === Server Interface ===
 class OpenVLAServer:
-    def __init__(self, openvla_path: Union[str, Path], attn_implementation: Optional[str] = "flash_attention_2") -> Path:
+    def __init__(
+        self,
+        openvla_path: Union[str, Path],
+        adapter_path: Optional[Path] = None,
+        dataset_statistics_path: Optional[Path] = None,
+        attn_implementation: Optional[str] = "flash_attention_2",
+    ) -> None:
         """
         A simple server for OpenVLA models; exposes `/act` to predict an action for a given image + instruction.
             => Takes in {"image": np.ndarray, "instruction": str, "unnorm_key": Optional[str]}
@@ -96,9 +102,9 @@ class OpenVLAServer:
         # ).to(self.device)
 
 
-        using_lora = True
+        using_lora = adapter_path is not None
         if using_lora:
-            adapter_dir = "/home/cvailab/codebase/embodied-CoT/openvla/exp_model/lora_model_airbot/openvla-7b+airbot_feed+openvla+airbot_feed_with_spoon+cofintune0.0/step_3000"
+            adapter_dir = adapter_path
             print(f'loading lora model from {adapter_dir} for inference, base model from {self.openvla_path}')
             
         AutoConfig.register("openvla", OpenVLAConfig)
@@ -117,10 +123,11 @@ class OpenVLAServer:
         self.vla = model.to(self.device)
 
         # [Hacky] Load Dataset Statistics from Disk (if passing a path to a fine-tuned model)
-        if os.path.isdir(self.openvla_path):
-            with open(Path(self.openvla_path) / "dataset_statistics.json", "r") as f:
+        statistics_path = dataset_statistics_path or Path(self.openvla_path) / "dataset_statistics.json"
+        if statistics_path.is_file():
+            with statistics_path.open() as f:
                 self.vla.norm_stats = json.load(f)
-                print(f'loading norm_statas from {self.openvla_path} dataset_statistics.json.......')
+                print(f"Loaded dataset statistics from {statistics_path}")
 
     def predict_action(self, payload: Dict[str, Any]) -> str:
         try:
@@ -161,7 +168,9 @@ class OpenVLAServer:
 @dataclass
 class DeployConfig:
     # fmt: off
-    openvla_path: Union[str, Path] = "/home/cvailab/codebase/embodied-CoT/openvla/openvla-7b"             # HF Hub Path (or path to local run directory)
+    openvla_path: Union[str, Path] = "openvla/openvla-7b"
+    adapter_path: Optional[Path] = None
+    dataset_statistics_path: Optional[Path] = None
 
     # Server Configuration
     host: str = "0.0.0.0"                                               # Host IP Address
@@ -172,7 +181,7 @@ class DeployConfig:
 
 @draccus.wrap()
 def deploy(cfg: DeployConfig) -> None:
-    server = OpenVLAServer(cfg.openvla_path)
+    server = OpenVLAServer(cfg.openvla_path, cfg.adapter_path, cfg.dataset_statistics_path)
     server.run(cfg.host, port=cfg.port)
 
 

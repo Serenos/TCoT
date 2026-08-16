@@ -23,6 +23,7 @@ import os
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 import draccus
 import torch
@@ -69,13 +70,15 @@ os.environ["TOKENIZERS_PARALLELISM"] = "false"
 @dataclass
 class FinetuneConfig:
     # fmt: off
-    vla_path: str = "/home/lixiang/codebase/embodied-CoT/openvla-7b"                            # Path to OpenVLA model (on HuggingFace Hub)
+    vla_path: str = "openvla/openvla-7b"                            # Local path or Hugging Face model ID
 
     # Directory Paths
     data_root_dir: Path = Path("datasets/libero_new")        # Path to Open-X dataset directory
     dataset_name: str = "libero_spatial"                                # Name of fine-tuning dataset (e.g., `droid_wipe`)
     run_root_dir: Path = Path("runs")                               # Path to directory to store logs & checkpoints
     adapter_tmp_dir: Path = Path("adapter-tmp")                     # Temporary directory for LoRA weights before fusing
+    trajectory_data_dir: Path = Path("scripts/generate_trajectory/trajectory_data")
+    resume_adapter_dir: Optional[Path] = None
 
     # Fine-tuning Parameters
     batch_size: int = 1                                            # Fine-tuning batch size
@@ -96,6 +99,7 @@ class FinetuneConfig:
     # Tracking Parameters
     wandb_project: str = "openvla"                                  # Name of W&B project to log to (use default!)
     wandb_entity: str = "stanford-voltron"                          # Name of entity to log under
+    use_wandb: bool = False
     # fmt: on
     
     method = 'tcot' #'openvla', 'ecot', 'tcot'
@@ -149,9 +153,10 @@ def finetune(cfg: FinetuneConfig) -> None:
         low_cpu_mem_usage=True,
         trust_remote_code=True,
     )
-    adapter_dir = '/home/lixiang/codebase/embodied-CoT/adapter-tmp/openvla-7b+libero+tcot+horizon_30_interval1_short_traj+0.0'
-    print(f'loading lora adapter from {adapter_dir} for training......')
-    vla = PeftModel.from_pretrained(vla, adapter_dir, is_trainable=True)
+    if cfg.resume_adapter_dir is None:
+        raise ValueError("--resume_adapter_dir is required when using finetune_w_lora.py")
+    print(f"Loading trainable LoRA adapter from {cfg.resume_adapter_dir}")
+    vla = PeftModel.from_pretrained(vla, cfg.resume_adapter_dir, is_trainable=True)
 
     # Device Placement =>> note that BitsAndBytes automatically handles for quantized training
     if cfg.use_quantization:
@@ -211,6 +216,8 @@ def finetune(cfg: FinetuneConfig) -> None:
         resize_resolution=tuple(vla.module.config.image_sizes),
         shuffle_buffer_size=cfg.shuffle_buffer_size,
         image_aug=cfg.image_aug,
+        trajectory_data_dir=cfg.trajectory_data_dir,
+        trajectory_tcot=cfg.method == "tcot",
     )
 
     # [Important] Save Dataset Statistics =>> used to de-normalize actions for inference!
@@ -230,7 +237,7 @@ def finetune(cfg: FinetuneConfig) -> None:
     )
 
     # Initialize Logging =>> W&B
-    if distributed_state.is_main_process:
+    if distributed_state.is_main_process and cfg.use_wandb:
         wandb.init(entity=cfg.wandb_entity, project=cfg.wandb_project, name=f"ft+{exp_id}")
 
     # Deque to store recent train metrics (used for computing smoothened metrics for gradient accumulation)
@@ -248,7 +255,7 @@ def finetune(cfg: FinetuneConfig) -> None:
                     input_ids=batch["input_ids"].to(device_id),
                     attention_mask=batch["attention_mask"].to(device_id),
                     pixel_values=batch["pixel_values"].to(torch.bfloat16).to(device_id),
-                    labels=batch["labels"],
+                    labels=batch["labels"].to(device_id),
                 )
                 loss = output.loss
 
@@ -293,7 +300,7 @@ def finetune(cfg: FinetuneConfig) -> None:
             smoothened_l1_loss = sum(recent_l1_losses) / len(recent_l1_losses)
 
             # Push Metrics to W&B (every 10 gradient steps)
-            if distributed_state.is_main_process and gradient_step_idx % 10 == 0:
+            if distributed_state.is_main_process and cfg.use_wandb and gradient_step_idx % 10 == 0:
                 wandb.log(
                     {
                         "train_loss": smoothened_loss,

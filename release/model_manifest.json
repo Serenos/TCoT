@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "base_model": "openvla/openvla-7b",
+  "format": "PEFT LoRA adapter",
+  "common_lora_config": {
+    "rank": 32,
+    "alpha": 16,
+    "dropout": 0.0
+  },
+  "artifacts": [
+    {
+      "name": "tcot-single-libero-spatial",
+      "paper_model": "TCoT",
+      "suite": "libero_spatial",
+      "training_mixture": "libero_spatial_retry",
+      "legacy_run_id": "openvla-7b+libero_spatial_retry+tcot+GlobalLocalFullTrajv3_DetFailure2.1+cofintune0.3",
+      "checkpoint_step": 30000,
+      "paper_success_rate": 0.91,
+      "sha256_adapter_model": "9e094775a72aae39a5a4c2b93549f8a8284c3ee8c3a2836a2c84225da361510e",
+      "hf_repo": "Sereno/TCoT-Single",
+      "subfolder": "libero_spatial",
+      "status": "released"
+    },
+    {
+      "name": "tcot-single-libero-object",
+      "paper_model": "TCoT",
+      "suite": "libero_object",
+      "training_mixture": "libero_object_retry",
+      "legacy_run_id": "openvla-7b+libero_object_retry+tcot+GlobalLocalTrajecotryv3_DetFailure2.1_s3w+cofintune0.3",
+      "checkpoint_step": 30000,
+      "paper_success_rate": 0.948,
+      "sha256_adapter_model": "084cfba81a60b22d83df70b31d2c49bd4d0625017123fa0d72c90a4abe20cdd7",
+      "hf_repo": "Sereno/TCoT-Single",
+      "subfolder": "libero_object",
+      "status": "released"
+    },
+    {
+      "name": "tcot-single-libero-goal",
+      "paper_model": "TCoT",
+      "suite": "libero_goal",
+      "training_mixture": "libero_goal_retry",
+      "legacy_run_id": "openvla-7b+libero_goal_retry+tcot+GlobalLocalTrajecotryv3_DetFailure2.1_s3w+cofintune0.3",
+      "checkpoint_step": 30000,
+      "paper_success_rate": 0.788,
+      "sha256_adapter_model": "3c6743bc8feceb2a5bd0cee8b8d2a51d0aa8a91babe3868efd07f3c6cb604c33",
+      "hf_repo": "Sereno/TCoT-Single",
+      "subfolder": "libero_goal",
+      "status": "released"
+    },
+    {
+      "name": "tcot-single-libero-long",
+      "paper_model": "TCoT",
+      "suite": "libero_10",
+      "training_mixture": "libero_10_retry",
+      "legacy_run_id": "openvla-7b+libero_10_retry+tcot+GlobalLocalTrajecotryv3.1_DetFailure2.1+cofintune0.3",
+      "checkpoint_step": 30000,
+      "paper_success_rate": 0.668,
+      "sha256_adapter_model": "53b2e1bc79f385fdfbe588a72e64043d791c1348cfee3fee78f34bbfe4751d1d",
+      "hf_repo": "Sereno/TCoT-Single",
+      "subfolder": "libero_long",
+      "status": "released"
+    },
+    {
+      "name": "tcot-multi-libero",
+      "paper_model": "TCoT-Multi",
+      "suite": "libero",
+      "training_mixture": "libero",
+      "legacy_run_id": "openvla-7b+libero+tcot+multitask_tcotGL_s3w+cofintune0.3",
+      "checkpoint_step": 110000,
+      "paper_success_rates": {
+        "libero_spatial": 0.9,
+        "libero_object": 0.87,
+        "libero_goal": 0.85,
+        "libero_10": 0.71
+      },
+      "sha256_adapter_model": "d7b71a08b113070b979ef83cf7cf75dc6007b3fd01b91fb269abeb2a1b1a14fd",
+      "hf_repo": "Sereno/TCoT-Multi",
+      "subfolder": null,
+      "status": "released"
+    }
+  ],
+  "not_in_this_release": [
+    {
+      "name": "TCoT-OFT",
+      "reason": "The OpenVLA-OFT implementation and weights are not present in the source repositories used for this release."
+    }
+  ]
+}

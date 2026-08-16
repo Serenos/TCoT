@@ -1,103 +1,173 @@
-# TCoT: Trajectory Chain-of-thoughts for Robotic Manipulation with Failure Recovery in Vision-Language-Action Model
+# TCoT: Trajectory Chain-of-Thoughts for Robotic Manipulation
 
-<!-- [![arXiv](https://img.shields.io/badge/arXiv-2407.08693-df2a2a.svg)]()
-[![HF Models](https://img.shields.io/badge/%F0%9F%A4%97-Models-yellow)]()
-[![Python](https://img.shields.io/badge/python-3.10-blue)](https://www.python.org)
-[![License](https://img.shields.io/github/license/TRI-ML/prismatic-vlms)](LICENSE)
-[![Static Badge](https://img.shields.io/badge/Project-Page-a)]() -->
+TCoT is a vision-language-action framework that represents manipulation reasoning with hierarchical gripper trajectories. A global trajectory describes a goal-oriented plan, a local trajectory supports short-horizon correction, and terminal-frame supervision enables failure detection and recovery.
 
+This implementation is built on [OpenVLA](https://github.com/openvla/openvla) and [Embodied-CoT](https://github.com/MichalZawalski/embodied-CoT).
 
- we introduce TCoT, a unified VLA framework that enhances this direct mapping with trajectory planning as well as failure detection and recovery.
-TCoT leverages hierarchy trajectories as a precise and compact representation of CoT reasoning for manipulation: global planning provides a high-level, goal-oriented trajectory to guide the robot toward its task objective, while local planning focuses on real-time adjustments to address dynamic changes.
-Moreover, we designed the Global-Local Switching Recovery algorithm that detects and effectively recovers from failures. 
+![TCoT framework](media/framework_v6.png)
 
-Our codebase is built on top of [OpenVLA](https://github.com/openvla/openvla) and [ECoT](). We refer to it for the detailed
-documentation of the code and dependencies.
+## Repository layout
 
-![](media/framework_v6.png)
-
-## Quickstart
-The global and local trajectory genreate by TCoT on libero looks like this:
-
-![](media\globalv4_traj_spline.png) ![](media\localv4_traj_spline.png)
-
-We provide a [Colab notebook]() containing code for loading up our TCoT policy and using it to generate reasoning and actions in response to an observation. Loading the model for inference is easy:
-```python
-from transformers import AutoModelForVision2Seq, AutoProcessor
-
-device = "cuda"
-path_to_hf = "TCoT/tcot-openvla-7b-libero"
-processor = AutoProcessor.from_pretrained(path_to_hf, trust_remote_code=True)
-vla = AutoModelForVision2Seq.from_pretrained(path_to_hf, torch_dtype=torch.bfloat16).to(device)
-
-observation = <ROBOT IMAGE OBSERVATION HERE>
-instruction = <YOUR INSTRUCTION HERE>
-prompt = "A chat between a curious user and an artificial intelligence assistant. " + \
-    "The assistant gives helpful, detailed, and polite answers to the user's questions. " + \
-    f"USER: What action should the robot take to {instruction.lower()}? ASSISTANT: TASK:"
-
-inputs = processor(prompt, image).to(device, dtype=torch.bfloat16)
-action, generated_ids = vla.predict_action(**inputs, unnorm_key="libero", max_new_tokens=1024)
-generated_text = processor.batch_decode(generated_ids)[0]
-```
-The standard model in `torch.bfloat16` requires 16 GB of GPU memory, but using [bitsandbytes](https://huggingface.co/docs/bitsandbytes/main/en/index) and 4-bit quantization lowers memory usage to around 5 GB. See the Colab for more details.
-
-## Training and Evaluation
-
-To train the models, from scratch use the following command:
-
-```bash
-bash ./vla-scripts/finetune_tcot.sh
-```
-
-To evaluate the model on the libero,
-
-```bash
-python experiments/robot/libero/run_libero_eval_tcot_globallocal.py + args
-```
-
-To evaluate the model on real robot arm (AIRBOT),
-
-```bash
-client:
-  python experiments/robot/airbot/airbot_client_aug_tcot.py + args
-server:
-  pyton experiments/robot/airbot/deploy_tcot.py + args
-```
-
-## Pretrained models
-
-We release two TCoT models trained as part of our work, and the dataset of trajectory-based reasonings, available [on our
-HuggingFace page]():
-- [`libero_spatial_trajectory`](scripts\generate_trajectory\trajectory_data\full_trajectory_v3.1_libero_spatial.json): The trajectory-based reasoning dataset for libero-spatial dataset.
-- [`libero_goal_trajectory`](scripts\generate_trajectory\trajectory_data\full_trajectory_v3.1_libero_goal.json): The trajectory-based reasoning dataset for libero-goal dataset.
-- [`libero_object_trajectory`](scripts\generate_trajectory\trajectory_data\full_trajectory_v3.1_libero_object.json): The trajectory-based reasoning dataset for libero-object dataset.
-- [`libero_10_trajectory`](scripts\generate_trajectory\trajectory_data\full_trajectory_v3.1_liber_o10.json): The trajectory-based reasoning dataset for libero-10 dataset.
-
-
-
-**Explicit Notes on Model Licensing & Commercial Use**: While all code in this repository is released under an MIT
-License, our pretrained models may inherit restrictions from the underlying base models we use. Specifically, both the
-above models are derived from Llama-2, and as such are subject to the
-[Llama Community License](https://ai.meta.com/llama/license/).
-
----
+- `prismatic/`: model, training, and RLDS data pipeline.
+- `vla-scripts/`: LoRA fine-tuning, checkpoint merging, and launch scripts.
+- `scripts/generate_trajectory/`: trajectory extraction and the released LIBERO annotations.
+- `experiments/robot/libero/`: OpenVLA and TCoT evaluation in LIBERO.
+- `experiments/robot/airbot/`: AIRBOT client/server deployment code.
+- `docs/data.md`: required RLDS schema, directory layout, and annotation preparation.
+- `release/`: machine-readable model/data artifact manifests.
 
 ## Installation
 
-See the original [OpenVLA](https://github.com/openvla/openvla) repository for detailed installation instructions.
+Python 3.10 or newer is required. Create an isolated environment, then install the package:
 
-## Repository Structure
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install --upgrade pip
+python3 -m pip install -e ".[eval,trajectory]"
+```
 
-High-level overview of repository/project file-tree:
+Install FlashAttention after PyTorch if the GPU supports it:
 
-+ `prismatic` - Package source; provides core utilities for model loading, training, data preprocessing, etc.
-+ `experiments` - Code for evaluating the policies on a WidowX robot.
-+ `vla-scripts/` - Core scripts for training, fine-tuning, and deploying VLAs.
-+ `LICENSE` - All code is made available under the MIT License; happy hacking!
-+ `Makefile` - Top-level Makefile (by default, supports linting - checking & auto-fix); extend as needed.
-+ `pyproject.toml` - Full project configuration details (including dependencies), as well as tool configurations.
-+ `README.md` - You are here!
+```bash
+python3 -m pip install "flash-attn==2.5.5" --no-build-isolation
+```
 
----
+LIBERO is an external dependency and must be installed separately for simulation evaluation:
 
+```bash
+git clone https://github.com/Lifelong-Robot-Learning/LIBERO.git third_party/LIBERO
+git -C third_party/LIBERO checkout f78abd68ee283de9f9be3c8f7e2a9ad60246e95c
+python3 -m pip install -e third_party/LIBERO
+python3 -m pip install -r experiments/robot/libero/libero_requirements.txt
+```
+
+AIRBOT clients additionally require the vendor SDK and camera drivers; these cannot be installed from this repository.
+
+## Data preparation
+
+Training consumes TensorFlow Datasets in RLDS format. The expected default layout is:
+
+```text
+datasets/libero_new/
+├── libero_spatial/1.0.0/
+├── libero_object/1.0.0/
+├── libero_goal/1.0.0/
+└── liber_o10/1.0.0/
+```
+
+The complete RLDS release is available from [TCoT-LIBERO-RLDS](https://huggingface.co/datasets/Sereno/TCoT-LIBERO-RLDS). The released trajectory annotations are stored in `scripts/generate_trajectory/trajectory_data/`. Dataset names and annotation filenames must match; notably, the historical dataset key is `liber_o10`.
+
+See [docs/data.md](docs/data.md) for the complete schema, failure-dataset layout, annotation join keys, and regeneration commands.
+
+## Model release status
+
+The paper's discrete-action release consists of four suite-specific TCoT LoRA adapters in [TCoT-Single](https://huggingface.co/Sereno/TCoT-Single) and one multi-task adapter in [TCoT-Multi](https://huggingface.co/Sereno/TCoT-Multi). Their exact checkpoint steps, paper metrics, and SHA-256 hashes are listed in [docs/models.md](docs/models.md) and [release/model_manifest.json](release/model_manifest.json).
+
+TCoT-OFT is not included because its implementation and weights are not present in the repositories used to prepare this release.
+
+## Fine-tuning
+
+The default launcher uses one GPU, `openvla/openvla-7b`, the `libero_spatial` dataset, and the released trajectory annotations:
+
+```bash
+bash vla-scripts/finetune_tcot.sh
+```
+
+Paths and process count can be overridden without editing source files:
+
+```bash
+VLA_PATH=/path/to/openvla-7b \
+DATA_ROOT_DIR=/path/to/rlds \
+TRAJECTORY_DATA_DIR=/path/to/trajectory_data \
+CUDA_VISIBLE_DEVICES=0,1 \
+NPROC_PER_NODE=2 \
+bash vla-scripts/finetune_tcot.sh
+```
+
+Weights & Biases is disabled by default. Enable it only after authenticating locally:
+
+```bash
+wandb login
+USE_WANDB=True WANDB_ENTITY=my-team bash vla-scripts/finetune_tcot.sh
+```
+
+Important training options:
+
+- `--method tcot`: train trajectory-plus-action and terminal success prompts.
+- `--cofintune_pro 0.3`: probability of action-only co-fine-tuning.
+- `--trajectory_data_dir`: directory containing `full_trajectory_v3.1_<dataset>.json`.
+- `--data_root_dir`: TFDS/RLDS root, not an individual `1.0.0` directory.
+
+## LIBERO evaluation
+
+Evaluate a merged TCoT checkpoint:
+
+```bash
+python3 experiments/robot/libero/run_libero_eval_tcot_globallocal.py \
+  --pretrained_checkpoint /path/to/merged-tcot-model \
+  --task_suite_name libero_spatial \
+  --num_trials_per_task 50
+```
+
+Evaluate a base model plus LoRA adapter:
+
+```bash
+python3 experiments/robot/libero/run_libero_eval_tcot_globallocal.py \
+  --pretrained_checkpoint openvla/openvla-7b \
+  --adapter_path /path/to/adapter/step_10000 \
+  --dataset_statistics_path /path/to/run/dataset_statistics.json \
+  --task_suite_name libero_spatial \
+  --num_trials_per_task 50
+```
+
+The baseline entry point accepts the same model arguments:
+
+```bash
+python3 experiments/robot/libero/run_libero_eval_openvla.py \
+  --pretrained_checkpoint openvla/openvla-7b \
+  --adapter_path /path/to/openvla-adapter \
+  --task_suite_name libero_spatial
+```
+
+## AIRBOT deployment
+
+Start the TCoT inference server:
+
+```bash
+python3 experiments/robot/airbot/deploy_tcot.py \
+  --openvla_path openvla/openvla-7b \
+  --adapter_path /path/to/airbot-adapter \
+  --dataset_statistics_path /path/to/run/dataset_statistics.json \
+  --host 0.0.0.0 \
+  --port 8000
+```
+
+Then run `experiments/robot/airbot/airbot_client_aug_tcot.py` on the robot client after installing its SDK and configuring the robot and camera.
+
+## Merge a LoRA checkpoint
+
+```bash
+python3 vla-scripts/merge_lora_model.py \
+  --vla-path openvla/openvla-7b \
+  --adapter-path /path/to/adapter/step_10000 \
+  --dataset-statistics /path/to/run/dataset_statistics.json \
+  --output-dir /path/to/merged-tcot-model
+```
+
+## Released trajectory annotations
+
+- `full_trajectory_v3.1_libero_spatial.json`
+- `full_trajectory_v3.1_libero_object.json`
+- `full_trajectory_v3.1_libero_goal.json`
+- `full_trajectory_v3.1_liber_o10.json`
+
+## Security
+
+Never place Hugging Face or W&B tokens in source files or launch scripts. Use `huggingface-cli login`, `wandb login`, environment variables, or a local `.env` file. `.env` and common credential files are ignored by Git.
+
+If a credential was committed previously, revoke it before removing it from the repository; deleting it from the current branch does not invalidate the credential or erase Git history.
+
+## License
+
+Code in this repository is released under the MIT License. Model weights may inherit additional restrictions from their base models.
